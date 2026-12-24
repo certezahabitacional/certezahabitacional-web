@@ -267,7 +267,7 @@ export default async function CampoV1Page({ params, searchParams }: {
         <section className="mt-6 flex flex-wrap items-center gap-3">
           <details className="relative">
             <summary className="cursor-pointer list-none rounded-xl bg-cyan-300 px-4 py-3 text-sm font-black text-slate-950">
-              IR A PARTIDA / CONCEPTO INSPECCIONADO
+              IR A PARTIDA / CONCEPTO
             </summary>
             <div className="absolute left-0 z-40 mt-2 max-h-[70vh] w-[min(92vw,560px)] overflow-y-auto rounded-2xl border border-white/10 bg-slate-950 p-3 shadow-2xl">
               <Link href={`/panel/inspecciones/${id}/puntos-criticos/hermeticidad?fase=inicio`} className="block rounded-xl border border-white/10 p-3">
@@ -283,10 +283,7 @@ export default async function CampoV1Page({ params, searchParams }: {
                 return <div key={punto.codigo} className="mt-2 rounded-xl border border-white/10 p-3">
                   <Link href={`/panel/inspecciones/${id}/puntos-criticos?punto=${punto.codigo}`} className="block text-sm font-black"><span className="mr-2 text-[9px] text-slate-500">Partida {index+2}</span>{tituloPartida(punto.etiqueta)}</Link>
                   {conceptos.length>0&&<div className="mt-2 space-y-1">{conceptos.map((p)=>{
-                    const inspeccionado=["REVISADO","CON_HALLAZGO","NO_APLICA"].includes(p.estadoV3);
-                    return inspeccionado
-                      ? <Link key={p.id} href={`/panel/inspecciones/${id}/puntos-criticos?punto=${punto.codigo}&foco=${p.id}`} className="block rounded-lg bg-white/5 px-3 py-1.5 text-[11px] text-slate-300">{tituloPartida(p.concepto)}</Link>
-                      : <span key={p.id} className="block rounded-lg bg-white/[.03] px-3 py-1.5 text-[11px] text-slate-600">{tituloPartida(p.concepto)} · Pendiente</span>;
+                    return <a key={p.id} href={`/panel/inspecciones/${id}/puntos-criticos?punto=${punto.codigo}&foco=${encodeURIComponent(p.id)}#item-${encodeURIComponent(p.id)}`} className="block rounded-lg bg-white/5 px-3 py-2 text-xs text-slate-200">{tituloPartida(p.concepto)}{p.estadoV3==="PENDIENTE" ? " · Pendiente" : p.estadoV3==="NO_APLICA" ? " · No aplica" : " · Revisado"}</a>;
                   })}</div>}
                 </div>;
               })}
@@ -295,10 +292,7 @@ export default async function CampoV1Page({ params, searchParams }: {
                 return <div key={area.id} className="mt-2 rounded-xl border border-white/10 p-3">
                   <Link href={`/panel/inspecciones/${id}/campo-v1?area=${area.id}`} className="block text-sm font-black"><span className="mr-2 text-[9px] text-slate-500">Partida {index+9}</span>{tituloPartida(area.nombre)}</Link>
                   {conceptos.length>0&&<div className="mt-2 space-y-1">{conceptos.map((p)=>{
-                    const inspeccionado=["REVISADO","CON_HALLAZGO","NO_APLICA"].includes(p.estadoV3);
-                    return inspeccionado
-                      ? <a key={p.id} href={`/panel/inspecciones/${id}/campo-v1?area=${area.id}#item-${p.id}`} className="block rounded-lg bg-white/5 px-3 py-1.5 text-[11px] text-slate-300">{tituloPartida(p.concepto)}</a>
-                      : <span key={p.id} className="block rounded-lg bg-white/[.03] px-3 py-1.5 text-[11px] text-slate-600">{tituloPartida(p.concepto)} · Pendiente</span>;
+                    return <a key={p.id} href={`/panel/inspecciones/${id}/campo-v1?area=${area.id}&foco=${encodeURIComponent(p.id)}#item-${encodeURIComponent(p.id)}`} className="block rounded-lg bg-white/5 px-3 py-2 text-xs text-slate-200">{tituloPartida(p.concepto)}{p.estadoV3==="PENDIENTE" ? " · Pendiente" : p.estadoV3==="NO_APLICA" ? " · No aplica" : " · Revisado"}</a>;
                   })}</div>}
                 </div>;
               })}
