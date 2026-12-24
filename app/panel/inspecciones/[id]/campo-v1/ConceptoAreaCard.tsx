@@ -10,6 +10,7 @@ import {
   eliminarFotoConceptoAreaV1,
   generarDescripcionIaConceptoAreaV1,
   guardarResultadoConceptoAreaV1,
+  guardarBorradorConceptoAreaV1,
   reabrirConceptoAreaV1,
   reactivarConceptoAreaV1,
   subirFotoConceptoAreaV1,
@@ -34,6 +35,7 @@ export type PuntoArea = {
 };
 
 type Observacion = {
+  borrador?: { descripcion: string; clasificacion: string; prioridad: string };
   descripcionIa?: string;
   clasificacionSugerida?: string;
   justificacionIa?: string;
@@ -104,6 +106,7 @@ export default async function ConceptoAreaCard({
   const evidenciaCompleta = noAplica || (fotos.length >= 1 && fotos.length <= 4);
   const editable = puedeCapturar && areaActiva && !cerrado;
   const puedeReabrir = puedeCapturar && cerrado && !noAplica;
+  const puedeCerrar = evidenciaCompleta && Boolean(obs.descripcionIa || obs.descripcionFinal);
 
   return (
     <article
@@ -240,7 +243,7 @@ export default async function ConceptoAreaCard({
             />
           )}
 
-          {editable && evidenciaCompleta && (obs.descripcionIa || obs.descripcionFinal) && (
+          {editable && (
             <form action={guardarResultadoConceptoAreaV1} className="rounded-2xl border border-violet-300/20 bg-violet-300/5 p-4">
               <input type="hidden" name="inspeccionId" value={inspeccionId}/>
               <input type="hidden" name="areaId" value={areaId}/>
@@ -260,20 +263,20 @@ export default async function ConceptoAreaCard({
               )}
 
               <p className="mb-4 text-xs leading-5 text-slate-400">
-                Revisa y ajusta la descripción en este único campo. Se conservará el texto que confirmes.
+                Registra tus observaciones y guárdalas como borrador aun sin fotografías. Podrás regresar y completarlas. El concepto seguirá pendiente hasta que confirmes su cierre.
               </p>
 
               <label className="text-xs font-black uppercase text-slate-400">Descripción final editable por el Inspector</label>
               <textarea
                 name="descripcionFinal"
                 required
-                defaultValue={descripcion}
+                defaultValue={obs.borrador?.descripcion ?? descripcion}
                 placeholder="Describe condición observada, funcionamiento, nivelación, acabado, sellado o criterio aplicable."
                 className="mt-2 min-h-28 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm"
               />
 
               <label className="mt-3 block text-xs font-black uppercase text-slate-400">Clasificación final</label>
-              <select name="clasificacion" defaultValue={obs.clasificacionFinal ?? obs.clasificacionSugerida ?? "C"} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2">
+              <select name="clasificacion" defaultValue={obs.borrador?.clasificacion ?? obs.clasificacionFinal ?? obs.clasificacionSugerida ?? "C"} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2">
                 <option value="C">C · Conforme</option>
                 <option value="O">O · Observación</option>
                 <option value="NC">NC · No conformidad</option>
@@ -286,7 +289,7 @@ export default async function ConceptoAreaCard({
               </div>
 
               <label className="mt-3 block text-xs font-black uppercase text-slate-400">Evaluación / prioridad final</label>
-              <select name="prioridad" defaultValue={obs.prioridadFinal ?? obs.prioridadEvaluadaIa ?? "SH"} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2">
+              <select name="prioridad" defaultValue={obs.borrador?.prioridad ?? obs.prioridadFinal ?? obs.prioridadEvaluadaIa ?? "SH"} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2">
                 <option value="SH">SH · Sin hallazgo · 100/100</option>
                 <option value="P1">P1 · Inmediata / crítica</option>
                 <option value="P2">P2 · Muy alta</option>
@@ -294,7 +297,12 @@ export default async function ConceptoAreaCard({
                 <option value="P4">P4 · Media / observación</option>
                 <option value="P5">P5 · Baja / seguimiento</option>
               </select>
-              <button className="mt-3 w-full rounded-xl bg-violet-300 px-3 py-2 text-sm font-black text-slate-950">
+              {obs.borrador && <p className="mt-3 text-xs font-bold text-cyan-200">Borrador guardado · concepto pendiente.</p>}
+              <button formAction={guardarBorradorConceptoAreaV1} formNoValidate className="mt-3 w-full rounded-xl border border-cyan-300/50 px-3 py-3 text-sm font-black text-cyan-200">
+                GUARDAR BORRADOR / TERMINAR DESPUÉS
+              </button>
+              {!puedeCerrar && <p className="mt-2 text-xs text-amber-200">Para cerrar el concepto completa la evidencia y la interpretación. No necesitas cerrarlo para seguir avanzando.</p>}
+              <button disabled={!puedeCerrar} className="mt-3 w-full rounded-xl bg-violet-300 px-3 py-2 text-sm font-black text-slate-950 disabled:opacity-30">
                 CERRAR CONCEPTO
               </button>
             </form>
