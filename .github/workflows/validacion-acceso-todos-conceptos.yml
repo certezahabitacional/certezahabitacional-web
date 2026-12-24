@@ -1,0 +1,35 @@
+name: Verificar acceso a todos los conceptos
+on:
+  push:
+    branches: [codex/validacion-acceso-todos-conceptos]
+permissions:
+  contents: read
+jobs:
+  validacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/inspeccion_test?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/inspeccion_test?schema=public
+      NEXT_PUBLIC_SUPABASE_URL: https://inspeccion-test.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-only-not-a-real-key
+      AUTH_SECRET: isolated-ci-test-only-not-a-production-secret
+      RESEND_API_KEY: re_test_only_invalid_key
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+      - name: Regresiones de inicio y acceso global
+        run: node --test tests/inicio-inspeccion-sin-fotografias.test.cjs tests/acceso-todos-conceptos.test.cjs
+      - name: Lint de archivos cambiados
+        run: npx --no-install eslint 'components/inspecciones/RecorridoConceptos.tsx' 'app/panel/inspecciones/[id]/campo-v1/RecorridoPlanConfirmado.tsx' 'app/panel/inspecciones/[id]/campo-v1/page.tsx' tests/acceso-todos-conceptos.test.cjs
+      - name: Compilacion completa
+        if: success() || failure()
+        run: npm run build
