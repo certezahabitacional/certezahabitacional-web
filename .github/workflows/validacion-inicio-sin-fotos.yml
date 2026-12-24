@@ -1,0 +1,36 @@
+name: Verificar inicio de inspeccion sin fotografias
+on:
+  push:
+    branches: [codex/validacion-inicio-sin-fotos]
+permissions:
+  contents: read
+jobs:
+  validacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/inspeccion_test?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/inspeccion_test?schema=public
+      NEXT_PUBLIC_SUPABASE_URL: https://inspeccion-test.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-only-not-a-real-key
+      AUTH_SECRET: isolated-ci-test-only-not-a-production-secret
+      RESEND_API_KEY: re_test_only_invalid_key
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Pruebas de regresion aisladas
+        run: node --test tests/inicio-inspeccion-sin-fotografias.test.cjs
+      - name: Instalar dependencias del repositorio
+        run: npm ci --no-audit --no-fund
+      - name: Verificar lint de archivos cambiados
+        run: |
+          npx --no-install eslint 'app/panel/inspecciones/[id]/revision-inicial/page.tsx' 'app/panel/inspecciones/[id]/revision-inicial/layout.tsx' 'app/panel/inspecciones/[id]/revision-inicial/actions.ts' 'app/panel/inspecciones/[id]/revision-inicial/archivo-actions.ts' 'app/panel/inspecciones/[id]/revision-inicial/fuentes-actions.ts' 'app/panel/inspecciones/[id]/campo-v1/ConceptoAreaCard.tsx' 'app/panel/inspecciones/[id]/campo-v1/RecorridoPlanConfirmado.tsx' 'app/panel/inspecciones/[id]/campo-v1/conceptos-actions.ts' 'app/panel/inspecciones/[id]/campo-v1/page.tsx' lib/fachada-pendiente.ts tests/inicio-inspeccion-sin-fotografias.test.cjs
+      - name: Compilacion completa
+        if: success() || failure()
+        run: npm run build
