@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { urlFirmadaStorage } from "@/lib/storage-gateway";
 import { ActivadorCamaraRevision } from "./activador-camara";
 import { eliminarFotoGaleriaFachada } from "./archivo-actions";
-import { BloqueoSalidaRevision } from "./bloqueo-salida";
+import { fachadaEditable } from "@/lib/fachada-pendiente";
 
 export default async function RevisionInicialLayout({
   children,
@@ -32,6 +32,8 @@ export default async function RevisionInicialLayout({
     prisma.inspeccion.findUnique({
       where: { id },
       select: {
+        estado: true,
+        numeroInspeccion: true,
         inspectorId: true,
         inspector: { select: { usuarioId: true } },
       },
@@ -57,10 +59,9 @@ export default async function RevisionInicialLayout({
   const director = usuario.rol === RolUsuario.DIRECTOR;
   const responsableCampo = inspectorAsignado || director;
   const fotoDefinitiva = fotos.length === 1 && fotos[0]?.candidataPortada === true;
-  const serieEnSitioIniciada = fotos.length > 0 && !fotoDefinitiva;
-  const bloquearSalida = responsableCampo && serieEnSitioIniciada;
+  const puedeEditarFachada = responsableCampo && await fachadaEditable(id, inspeccion.estado, inspeccion.numeroInspeccion);
   const fotoGaleriaDefinitiva =
-    responsableCampo && fotoDefinitiva && fotos[0]?.origen === "ARCHIVO_EXISTENTE" ? fotos[0] : null;
+    puedeEditarFachada && fotoDefinitiva && fotos[0]?.origen === "ARCHIVO_EXISTENTE" ? fotos[0] : null;
   const vistaGaleria = fotoGaleriaDefinitiva?.ruta
     ? await urlFirmadaStorage({
         usuarioId: usuario.id,
@@ -71,8 +72,7 @@ export default async function RevisionInicialLayout({
 
   return (
     <>
-      <ActivadorCamaraRevision activo={responsableCampo && !fotoDefinitiva && fotos.length < 4} />
-      <BloqueoSalidaRevision activo={bloquearSalida} />
+      <ActivadorCamaraRevision activo={puedeEditarFachada && !fotoDefinitiva && fotos.length < 4} />
       {fotoGaleriaDefinitiva && (
         <div className="mx-auto mt-4 w-[calc(100%-2rem)] max-w-5xl rounded-2xl border border-amber-300/30 bg-amber-300/10 px-5 py-4 text-sm text-amber-100">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -90,7 +90,7 @@ export default async function RevisionInicialLayout({
               <div>
                 <p className="font-black">FOTOGRAFÍA CARGADA DESDE GALERÍA</p>
                 <p className="mt-1 leading-6">
-                  Esta es la fotografía definitiva registrada para la fachada principal. Mientras la inspección siga PROGRAMADA puedes quitarla y seleccionar otra, o cambiar a la ruta de 4 fotos en sitio.
+                  Esta es la fotografía definitiva registrada para la fachada principal. Antes de concluir el recorrido técnico puedes quitarla y seleccionar otra, o cambiar a la ruta de 4 fotos en sitio.
                 </p>
               </div>
             </div>

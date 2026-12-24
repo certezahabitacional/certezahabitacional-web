@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { fachadaEditable } from "@/lib/fachada-pendiente";
 import { vistaPreviaPartidasCotizadas } from "@/lib/vista-previa-partidas-cotizadas";
 import { urlFirmadaStorage } from "@/lib/storage-gateway";
 import {
@@ -80,7 +81,7 @@ export default async function RevisionInicialPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; fachada?: string }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -108,7 +109,8 @@ export default async function RevisionInicialPage({
   });
   if (!inspeccion) notFound();
 
-  if (inspeccion.estado !== EstadoInspeccion.PROGRAMADA) {
+  const fachadaEnProceso = inspeccion.estado === EstadoInspeccion.EN_PROCESO && inspeccion.numeroInspeccion === 1 && query.fachada === "1";
+  if (inspeccion.estado !== EstadoInspeccion.PROGRAMADA && !fachadaEnProceso) {
     redirect(inspeccion.numeroInspeccion === 1 ? `/panel/inspecciones/${id}/areas` : `/panel/inspecciones/${id}/captura`);
   }
 
@@ -162,9 +164,81 @@ export default async function RevisionInicialPage({
   const pendientes = solicitudes.filter((s) => s.estado === "PENDIENTE");
   const fotoDefinitiva = fotos.length === 1 && fotos[0]?.candidataPortada;
   const etapaSeleccion = fotos.length === 4 && !fotos.some((f) => f.candidataPortada);
-  const puedeTomarFotos = responsableRevision;
+  const puedeTomarFotos = responsableRevision && await fachadaEditable(id, inspeccion.estado, inspeccion.numeroInspeccion);
   const puedeSolicitar = responsableRevision;
-  const puedeIniciar = responsableRevision && Boolean(fotoDefinitiva) && pendientes.length === 0 && (inspeccion.numeroInspeccion !== 1 || Boolean(planGuardado?.confirmadoEn));
+  const puedeIniciar = responsableRevision && !fachadaEnProceso && pendientes.length === 0 && (inspeccion.numeroInspeccion !== 1 || Boolean(planGuardado?.confirmadoEn));
+
+  const seccionFachada = (
+        <section className="mt-7 rounded-3xl border border-cyan-300/20 bg-slate-900 p-5 sm:p-6">
+          <div className="text-center">
+            <p className="text-xs font-black uppercase tracking-widest text-cyan-300">EVIDENCIA DE FACHADA / PORTADA</p><h2 className="mt-1 text-xl font-black">Capturar fotografía definitiva de fachada para portada</h2>
+            {!fotoDefinitiva ? (
+              <p className="mt-2 text-sm text-slate-400">Elige una ruta: tomar 4 fotografías en sitio y seleccionar la mejor, o usar 1 fotografía existente desde la base de evidencias o desde galería/archivos.</p>
+            ) : (
+              <p className="mt-2 text-sm font-bold text-emerald-300">Selección terminada: quedó una sola fotografía definitiva de fachada/portada.</p>
+            )}
+            <p className={`mt-3 font-black ${fotoDefinitiva ? "text-emerald-300" : fotos.length === 4 ? "text-cyan-300" : "text-amber-300"}`}>
+              {fotoDefinitiva ? "1 fotografía definitiva" : fotos.length > 0 ? `${fotos.length}/4 tomadas en sitio` : "Sin fotografía definitiva"}
+            </p>
+          </div>
+
+          {!fotoDefinitiva && fotos.length === 0 && puedeTomarFotos && (
+            <FuentesAlternasFachada inspeccionId={id} />
+          )}
+
+          {!fotoDefinitiva && puedeTomarFotos && (
+            <div className="mt-6 rounded-2xl border border-cyan-300/20 bg-cyan-300/5 p-4 text-center">
+              <p className="text-xs font-black uppercase tracking-[.2em] text-cyan-300">Tomar en sitio · serie de 4 fotografías</p>
+              <p className="mt-2 text-sm text-slate-300">Si eliges esta ruta, deberás completar las 4 tomas y después seleccionar la mejor. Puedes interrumpir la serie y volver después; se conservarán las fotografías cargadas. Al seleccionar la mejor, se eliminarán las otras tres.</p>
+            </div>
+          )}
+
+          <div className={`mt-5 grid gap-4 ${fotoDefinitiva ? "mx-auto max-w-md" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
+            {(fotoDefinitiva ? fotosConUrl : [0, 1, 2, 3].map((indice) => fotosConUrl[indice] ?? null)).map((foto, indice) => (
+              <article key={foto?.fotografiaId ?? indice} className={`overflow-hidden rounded-2xl border ${foto?.candidataPortada ? "border-emerald-300/40 bg-emerald-300/5" : "border-white/10 bg-slate-950"}`}>
+                {foto?.urlTemporal ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={foto.urlTemporal} alt={`Fachada ${indice + 1}`} className="h-44 w-full object-cover" />
+                ) : (
+                  <div className="grid h-44 place-items-center text-3xl text-slate-600">📷</div>
+                )}
+                <div className="p-3">
+                  <p className="text-xs font-black text-slate-300">{fotoDefinitiva ? "FOTOGRAFÍA DEFINITIVA" : `Fotografía ${indice + 1}`}</p>
+                  {!foto && puedeTomarFotos && (
+                    <form action={subirFotoFachadaPrevia} className="mt-3">
+                      <input type="hidden" name="inspeccionId" value={id} />
+                      <input name="archivo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required className="block w-full text-xs text-slate-400" />
+                      <button className="mt-3 w-full rounded-xl bg-cyan-300 px-3 py-2 text-xs font-black text-slate-950">TOMAR FOTO EN SITIO</button>
+                    </form>
+                  )}
+                  {foto && etapaSeleccion && puedeTomarFotos && (
+                    <form action={seleccionarMejorFachada} className="mt-3">
+                      <input type="hidden" name="inspeccionId" value={id} />
+                      <input type="hidden" name="fotografiaId" value={foto.fotografiaId} />
+                      <button className="w-full rounded-xl border border-emerald-300/40 px-3 py-2 text-xs font-black text-emerald-300">ELEGIR COMO MEJOR</button>
+                    </form>
+                  )}
+                  {foto?.candidataPortada && <p className="mt-3 text-xs font-black text-emerald-300">PORTADA DEFINITIVA ✓</p>}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {etapaSeleccion && puedeTomarFotos && (
+            <p className="mt-5 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-4 text-center text-sm font-black text-amber-200">Ya completaste las 4 fotografías en sitio. Puedes elegir una como definitiva ahora o regresar más tarde. Al elegirla, las otras tres se eliminarán.</p>
+          )}
+        </section>
+  );
+  if (fachadaEnProceso) {
+    if (!responsableRevision) redirect("/acceso");
+    return <main className="min-h-screen bg-slate-950 px-4 py-6 text-white sm:px-6"><div className="mx-auto max-w-5xl">
+      <Link href={`/panel/inspecciones/${id}/campo-v1`} className="inline-block rounded-xl bg-cyan-300 px-5 py-3 text-sm font-black text-slate-950">← VOLVER AL RECORRIDO</Link>
+      {(query.ok || query.error) && <p role="status" className="mt-4 rounded-xl border border-white/20 p-4">{query.error ?? query.ok}</p>}
+      {!puedeTomarFotos && <p className="mt-4 text-amber-200">La inspección técnica ya fue concluida; aquí sólo puedes consultar la portada.</p>}
+      {seccionFachada}
+      <Link href={`/panel/inspecciones/${id}/campo-v1`} className="mt-5 inline-block rounded-xl border border-cyan-300/40 px-5 py-3 font-black text-cyan-200">CONTINUAR INSPECCIÓN</Link>
+    </div></main>;
+  }
 
   const areasDeclaradas = AREAS_BOOLEANAS
     .filter(([campo]) => snapshot[campo] === true)
@@ -178,6 +252,7 @@ export default async function RevisionInicialPage({
           <Link href={`/panel/inspecciones/${id}`} className="text-sm font-black text-cyan-300">← Expediente</Link>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="#auditoria-previa" className="rounded-full border border-amber-300/30 bg-amber-300/10 px-4 py-2 text-xs font-black text-amber-200">VER PLAN COMPLETO DE INSPECCIÓN</Link>
+            {puedeIniciar && <Link href="#inicio-recorrido" className="rounded-full bg-emerald-300 px-4 py-2 text-xs font-black text-slate-950">INICIAR INSPECCIÓN</Link>}
             <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-black text-slate-300">{inspeccion.folio}</span>
           </div>
         </div>
@@ -385,73 +460,16 @@ export default async function RevisionInicialPage({
           </div>}
         </section>
 
-        <section className="mt-7 rounded-3xl border border-cyan-300/20 bg-slate-900 p-5 sm:p-6">
-          <div className="text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-cyan-300">PASO 4 · INICIO DE INSPECCIÓN</p><h2 className="mt-1 text-xl font-black">Capturar fotografía definitiva de fachada para portada</h2>
-            {!fotoDefinitiva ? (
-              <p className="mt-2 text-sm text-slate-400">Elige una ruta: tomar 4 fotografías en sitio y seleccionar la mejor, o usar 1 fotografía existente desde la base de evidencias o desde galería/archivos.</p>
-            ) : (
-              <p className="mt-2 text-sm font-bold text-emerald-300">Selección terminada: quedó una sola fotografía definitiva de fachada/portada.</p>
-            )}
-            <p className={`mt-3 font-black ${fotoDefinitiva ? "text-emerald-300" : fotos.length === 4 ? "text-cyan-300" : "text-amber-300"}`}>
-              {fotoDefinitiva ? "1 fotografía definitiva" : fotos.length > 0 ? `${fotos.length}/4 tomadas en sitio` : "Sin fotografía definitiva"}
-            </p>
-          </div>
-
-          {!fotoDefinitiva && fotos.length === 0 && puedeTomarFotos && (
-            <FuentesAlternasFachada inspeccionId={id} />
-          )}
-
-          {!fotoDefinitiva && puedeTomarFotos && (
-            <div className="mt-6 rounded-2xl border border-cyan-300/20 bg-cyan-300/5 p-4 text-center">
-              <p className="text-xs font-black uppercase tracking-[.2em] text-cyan-300">Tomar en sitio · 4 fotografías obligatorias</p>
-              <p className="mt-2 text-sm text-slate-300">Si eliges esta ruta, deberás completar las 4 tomas y después seleccionar la mejor. Las otras tres se eliminarán y no podrás cerrar esta revisión hasta definir la fotografía definitiva.</p>
-            </div>
-          )}
-
-          <div className={`mt-5 grid gap-4 ${fotoDefinitiva ? "mx-auto max-w-md" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
-            {(fotoDefinitiva ? fotosConUrl : [0, 1, 2, 3].map((indice) => fotosConUrl[indice] ?? null)).map((foto, indice) => (
-              <article key={foto?.fotografiaId ?? indice} className={`overflow-hidden rounded-2xl border ${foto?.candidataPortada ? "border-emerald-300/40 bg-emerald-300/5" : "border-white/10 bg-slate-950"}`}>
-                {foto?.urlTemporal ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={foto.urlTemporal} alt={`Fachada ${indice + 1}`} className="h-44 w-full object-cover" />
-                ) : (
-                  <div className="grid h-44 place-items-center text-3xl text-slate-600">📷</div>
-                )}
-                <div className="p-3">
-                  <p className="text-xs font-black text-slate-300">{fotoDefinitiva ? "FOTOGRAFÍA DEFINITIVA" : `Fotografía ${indice + 1}`}</p>
-                  {!foto && puedeTomarFotos && (
-                    <form action={subirFotoFachadaPrevia} className="mt-3">
-                      <input type="hidden" name="inspeccionId" value={id} />
-                      <input name="archivo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required className="block w-full text-xs text-slate-400" />
-                      <button className="mt-3 w-full rounded-xl bg-cyan-300 px-3 py-2 text-xs font-black text-slate-950">TOMAR FOTO EN SITIO</button>
-                    </form>
-                  )}
-                  {foto && etapaSeleccion && puedeTomarFotos && (
-                    <form action={seleccionarMejorFachada} className="mt-3">
-                      <input type="hidden" name="inspeccionId" value={id} />
-                      <input type="hidden" name="fotografiaId" value={foto.fotografiaId} />
-                      <button className="w-full rounded-xl border border-emerald-300/40 px-3 py-2 text-xs font-black text-emerald-300">ELEGIR COMO MEJOR</button>
-                    </form>
-                  )}
-                  {foto?.candidataPortada && <p className="mt-3 text-xs font-black text-emerald-300">PORTADA DEFINITIVA ✓</p>}
-                </div>
-              </article>
-            ))}
-          </div>
-
-          {etapaSeleccion && puedeTomarFotos && (
-            <p className="mt-5 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-4 text-center text-sm font-black text-amber-200">Ya completaste las 4 fotografías en sitio. Debes elegir una como definitiva antes de continuar. Al elegirla, las otras tres se eliminarán.</p>
-          )}
-        </section>
+        {seccionFachada}
 
 
         {responsableRevision && (
-          <section className={`mt-7 rounded-3xl border p-6 text-center ${puedeIniciar ? "border-emerald-300/30 bg-emerald-300/10" : "border-white/10 bg-slate-900"}`}>
+          <section id="inicio-recorrido" className={`mt-7 scroll-mt-24 rounded-3xl border p-6 text-center ${puedeIniciar ? "border-emerald-300/30 bg-emerald-300/10" : "border-white/10 bg-slate-900"}`}>
             <h2 className="text-2xl font-black">PASO 4 · Iniciar recorrido de inspección</h2>
-            <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">INICIAR solo se habilita cuando la información fue revisada con el cliente, existe una sola fotografía definitiva —elegida entre 4 tomadas en sitio o cargada como 1 foto existente— y no hay correcciones pendientes.</p>
+            <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300">Puedes iniciar sin fotografía de fachada, incluso con una serie incompleta. Revisa los datos, resuelve las correcciones y confirma el plan previo; la portada se podrá terminar durante el recorrido.</p>
             {pendientes.length > 0 && <p className="mt-3 font-black text-amber-300">Bloqueado: hay {pendientes.length} corrección(es) pendiente(s).</p>}
-            {!fotoDefinitiva && <p className="mt-3 font-black text-amber-300">Bloqueado: define la fachada mediante 4 fotografías en sitio o 1 fotografía existente.</p>}
+            {!fotoDefinitiva && <p className="mt-3 font-bold text-amber-200">Portada pendiente: no impide iniciar. Finalízala durante la inspección antes de concluir el recorrido.</p>}
+            {inspeccion.numeroInspeccion === 1 && !planGuardado?.confirmadoEn && <p className="mt-3 font-black text-amber-300">Confirma el plan previo para habilitar el inicio.</p>}
             <form action={iniciarInspeccionConfirmada} className="mt-5">
               <input type="hidden" name="inspeccionId" value={id} />
               <button disabled={!puedeIniciar} className="rounded-full bg-emerald-300 px-10 py-4 text-lg font-black text-slate-950 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">INICIAR</button>

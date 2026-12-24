@@ -1,13 +1,14 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { EstadoInspeccion, RolUsuario, TipoEvento } from "@prisma/client";
+import { RolUsuario, TipoEvento } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { prisma } from "@/lib/prisma";
+import { fachadaEditable } from "@/lib/fachada-pendiente";
 import { eliminarArchivoStorage, subirArchivoStorage } from "@/lib/storage-gateway";
 
 function texto(fd: FormData, campo: string) {
@@ -15,7 +16,7 @@ function texto(fd: FormData, campo: string) {
 }
 
 function volver(id: string, tipo: "ok" | "error", mensaje: string): never {
-  redirect(`/panel/inspecciones/${id}/revision-inicial?${tipo}=${encodeURIComponent(mensaje)}`);
+  redirect(`/panel/inspecciones/${id}/revision-inicial?fachada=1&${tipo}=${encodeURIComponent(mensaje)}`);
 }
 
 async function contextoTecnico(inspeccionId: string) {
@@ -33,6 +34,7 @@ async function contextoTecnico(inspeccionId: string) {
         id: true,
         folio: true,
         estado: true,
+        numeroInspeccion: true,
         inspectorId: true,
         inspector: { select: { usuarioId: true } },
       },
@@ -40,8 +42,8 @@ async function contextoTecnico(inspeccionId: string) {
   ]);
 
   if (!usuario?.activo || !inspeccion) redirect("/acceso");
-  if (inspeccion.estado !== EstadoInspeccion.PROGRAMADA) {
-    volver(inspeccionId, "error", "La fotografía de fachada solo puede modificarse antes de iniciar la inspección.");
+  if (!(await fachadaEditable(inspeccionId, inspeccion.estado, inspeccion.numeroInspeccion))) {
+    volver(inspeccionId, "error", "La fotografía de fachada solo puede modificarse antes de concluir el recorrido técnico.");
   }
 
   const inspectorAsignado =
@@ -130,7 +132,7 @@ export async function subirFotoExistenteComoFachada(formData: FormData) {
 
   revalidatePath(`/panel/inspecciones/${inspeccionId}/revision-inicial`);
   revalidatePath(`/panel/inspecciones/${inspeccionId}/areas`);
-  volver(inspeccionId, "ok", "Fotografía de galería establecida como fachada definitiva. Puedes quitarla y cargar otra mientras la inspección siga PROGRAMADA.");
+  volver(inspeccionId, "ok", "Fotografía de galería establecida como fachada definitiva. Puedes quitarla y cargar otra antes de concluir el recorrido técnico.");
 }
 
 export async function eliminarFotoGaleriaFachada(formData: FormData) {
@@ -180,7 +182,7 @@ export async function eliminarFotoGaleriaFachada(formData: FormData) {
     entidadId: foto.fotografiaId,
     inspeccionId,
     usuarioId: usuario.id,
-    descripcion: `${usuario.rol} quitó la fotografía de fachada cargada desde galería/archivos de ${inspeccion.folio} para permitir sustituirla antes del inicio físico.`,
+    descripcion: `${usuario.rol} quitó la fotografía de fachada cargada desde galería/archivos de ${inspeccion.folio} para permitir sustituirla antes de concluir el recorrido técnico.`,
   });
 
   revalidatePath(`/panel/inspecciones/${inspeccionId}/revision-inicial`);

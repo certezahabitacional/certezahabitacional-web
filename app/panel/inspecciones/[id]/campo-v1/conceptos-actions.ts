@@ -21,7 +21,10 @@ const texto = (fd: FormData, campo: string) => String(fd.get(campo) ?? "").trim(
 
 type OrigenEvidencia = "CAMARA" | "GALERIA";
 
+type BorradorConcepto = { descripcion: string; clasificacion: string; prioridad: string };
+
 type ObservacionConcepto = {
+  borrador?: BorradorConcepto;
   descripcionIa?: string;
   clasificacionSugerida?: string;
   justificacionIa?: string;
@@ -44,6 +47,13 @@ function observacionObjeto(valor: string | null): ObservacionConcepto {
   } catch {
     return { descripcionFinal: valor };
   }
+}
+
+// Cambiar las fotos obliga a regenerar la interpretación IA, pero no debe
+// destruir el borrador expresamente guardado por el Inspector.
+function conservarBorrador(valor: string | null): string | null {
+  const borrador = observacionObjeto(valor).borrador;
+  return borrador ? JSON.stringify({ borrador }) : null;
 }
 
 const MIN_FOTOS_CONCEPTO = 1;
@@ -268,7 +278,7 @@ export async function subirFotoConceptoAreaV1(formData: FormData) {
       `;
       await tx.$executeRaw`
         UPDATE "GuiaInspeccionItem"
-        SET "observacion"=NULL,"actualizadoEn"=NOW()
+        SET "observacion"=${conservarBorrador(item.observacion)},"actualizadoEn"=NOW()
         WHERE "id"=${itemId} AND "inspeccionId"=${inspeccionId}
       `;
     });
@@ -316,7 +326,7 @@ export async function eliminarFotoConceptoAreaV1(formData: FormData) {
     await tx.fotografia.delete({ where: { id: fotografiaId } });
     await tx.$executeRaw`
       UPDATE "GuiaInspeccionItem"
-      SET "observacion"=NULL,
+      SET "observacion"=${conservarBorrador(item.observacion)},
           "estadoV3"='PENDIENTE',
           "completado"=false,
           "cerradoEn"=NULL,
@@ -342,7 +352,7 @@ export async function eliminarFotoConceptoAreaV1(formData: FormData) {
   await obtenerSupabaseAdmin().storage.from(bucket).remove([foto.url]);
   await prisma.$executeRaw`
     UPDATE "GuiaInspeccionItem"
-    SET "observacion"=NULL,"actualizadoEn"=NOW()
+    SET "observacion"=${conservarBorrador(item.observacion)},"actualizadoEn"=NOW()
     WHERE "id"=${itemId} AND "inspeccionId"=${inspeccionId}
   `;
 
@@ -467,6 +477,51 @@ export async function generarDescripcionIaConceptoAreaV1(formData: FormData) {
   `;
   revalidatePath(`/panel/inspecciones/${inspeccionId}/campo-v1`);
   volver(inspeccionId, areaId, "ok", "Interpretación IA generada. Revísala antes de cerrar el concepto.", itemId);
+}
+
+export async function guardarBorradorConceptoAreaV1(formData: FormData) {
+  const inspeccionId = texto(formData, "inspeccionId");
+  const areaId = texto(formData, "areaId");
+  const itemId = texto(formData, "itemId");
+  if (!inspeccionId || !areaId || !itemId) redirect("/panel/inspecciones");
+  const { usuario, responsable } = await exigirResponsable(inspeccionId);
+  await exigirAreaEditable(inspeccionId, areaId);
+  const item = await itemArea(inspeccionId, areaId, itemId);
+  if (item.estadoV3 !== "PENDIENTE") volver(inspeccionId, areaId, "error", "Sólo puedes guardar un borrador de un concepto pendiente.", itemId);
+
+  const descripcion = texto(formData, "descripcionFinal");
+  const clasificacion = texto(formData, "clasificacion").toUpperCase();
+  const prioridad = texto(formData, "prioridad").toUpperCase();
+  const valorMedido = texto(formData, "valorMedido");
+  const valorProyecto = texto(formData, "valorProyecto");
+  const unidadMedida = texto(formData, "unidadMedida");
+  if (descripcion.length > 10000 || [valorMedido, valorProyecto, unidadMedida].some(v => v.length > 200)) {
+    volver(inspeccionId, areaId, "error", "El borrador excede la longitud permitida.", itemId);
+  }
+  if (!["C","O","NC","CR"].includes(clasificacion) || !["SH","P1","P2","P3","P4","P5"].includes(prioridad)) {
+    volver(inspeccionId, areaId, "error", "Selecciona una clasificación y prioridad válidas.", itemId);
+  }
+  const observacion: ObservacionConcepto = {
+    ...observacionObjeto(item.observacion),
+    borrador: { descripcion, clasificacion, prioridad },
+    actualizadoEn: new Date().toISOString(),
+  };
+  const actualizados = await prisma.$executeRaw`
+    UPDATE "GuiaInspeccionItem"
+    SET "observacion"=${JSON.stringify(observacion)},
+        "valorMedido"=${formData.has("valorMedido") ? valorMedido || null : item.valorMedido},
+        "valorProyecto"=${formData.has("valorProyecto") ? valorProyecto || null : item.valorProyecto},
+        "unidadMedida"=${formData.has("unidadMedida") ? unidadMedida || null : item.unidadMedida},
+        "actualizadoEn"=NOW()
+    WHERE "id"=${itemId} AND "inspeccionId"=${inspeccionId} AND "areaId"=${areaId}::uuid AND "estadoV3"='PENDIENTE'
+  `;
+  if (actualizados !== 1) volver(inspeccionId, areaId, "error", "El concepto cambió de estado; vuelve a abrirlo antes de guardar.", itemId);
+  await registrarAuditoria({
+    tipo: TipoEvento.EDITAR, entidad: "GuiaInspeccionItem", entidadId: itemId, inspeccionId, usuarioId: usuario.id,
+    descripcion: `${responsable} guardó un borrador de “${item.concepto}” sin cerrar el concepto.`,
+  });
+  revalidatePath(`/panel/inspecciones/${inspeccionId}/campo-v1`);
+  volver(inspeccionId, areaId, "ok", "Borrador guardado. Puedes continuar con otro concepto y regresar después.", itemId);
 }
 
 export async function guardarResultadoConceptoAreaV1(formData: FormData) {

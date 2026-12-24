@@ -253,6 +253,8 @@ export default async function CampoV1Page({ params, searchParams }: {
 
         {(query.ok || query.error) && <div className={`mt-5 rounded-2xl p-4 text-sm font-bold ${query.error ? "bg-rose-400/10 text-rose-300" : "bg-emerald-400/10 text-emerald-300"}`}>{query.error ?? query.ok}</div>}
 
+        {puedeCapturar && inspeccion.estado === EstadoInspeccion.EN_PROCESO && <Link href={`/panel/inspecciones/${id}/revision-inicial?fachada=1`} className="mt-5 inline-block rounded-xl border border-cyan-300/40 px-5 py-3 font-black text-cyan-200">FACHADA / PORTADA · COMPLETAR EVIDENCIA</Link>}
+
         {puedeCapturar && (
           <div className="mt-5">
             <OfflineInspectionDownload

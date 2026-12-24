@@ -12,6 +12,7 @@ import { validarLiberacionCampoDesdeCaja } from "@/lib/caja-validaciones";
 import { materializarPlanConfirmado } from "@/lib/materializar-plan-confirmado";
 import { obtenerPlanConfirmado } from "@/lib/recorrido-plan-confirmado";
 import { prisma } from "@/lib/prisma";
+import { fachadaEditable } from "@/lib/fachada-pendiente";
 import { eliminarArchivoStorage, subirArchivoStorage } from "@/lib/storage-gateway";
 
 const TIPOS = new Set([
@@ -29,7 +30,11 @@ function volver(id: string, tipo: "ok" | "error", mensaje: string): never {
   redirect(`/panel/inspecciones/${id}/revision-inicial?${tipo}=${encodeURIComponent(mensaje)}`);
 }
 
-async function contextoResponsable(inspeccionId: string) {
+function volverFachada(id: string, tipo: "ok" | "error", mensaje: string): never {
+  redirect(`/panel/inspecciones/${id}/revision-inicial?fachada=1&${tipo}=${encodeURIComponent(mensaje)}`);
+}
+
+async function contextoResponsable(inspeccionId: string, soloFachada = false) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
@@ -63,7 +68,10 @@ async function contextoResponsable(inspeccionId: string) {
     inspeccion.inspector?.usuarioId === usuario.id;
   const director = usuario.rol === RolUsuario.DIRECTOR;
   if (!inspectorAsignado && !director) redirect("/acceso");
-  if (inspeccion.estado !== EstadoInspeccion.PROGRAMADA) {
+  if (soloFachada && !(await fachadaEditable(inspeccionId, inspeccion.estado, inspeccion.numeroInspeccion))) {
+    volverFachada(inspeccionId, "error", "La portada ya no puede modificarse en esta etapa.");
+  }
+  if (!soloFachada && inspeccion.estado !== EstadoInspeccion.PROGRAMADA) {
     volver(inspeccionId, "error", "La revisión final solo se realiza antes de iniciar físicamente la inspección.");
   }
   return { session, usuario, inspeccion, inspectorAsignado, director };
@@ -73,11 +81,11 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
   const inspeccionId = texto(formData, "inspeccionId");
   const archivo = formData.get("archivo");
   if (!inspeccionId) redirect("/panel/inspecciones");
-  const { session, usuario, inspeccion } = await contextoResponsable(inspeccionId);
+  const { session, usuario, inspeccion } = await contextoResponsable(inspeccionId, true);
 
-  if (!(archivo instanceof File) || archivo.size === 0) volver(inspeccionId, "error", "Toma o selecciona una fotografía de la fachada.");
-  if (!["image/jpeg", "image/png", "image/webp"].includes(archivo.type)) volver(inspeccionId, "error", "La fotografía debe ser JPG, PNG o WEBP.");
-  if (archivo.size > 10 * 1024 * 1024) volver(inspeccionId, "error", "La fotografía supera 10 MB.");
+  if (!(archivo instanceof File) || archivo.size === 0) volverFachada(inspeccionId, "error", "Toma o selecciona una fotografía de la fachada.");
+  if (!["image/jpeg", "image/png", "image/webp"].includes(archivo.type)) volverFachada(inspeccionId, "error", "La fotografía debe ser JPG, PNG o WEBP.");
+  if (archivo.size > 10 * 1024 * 1024) volverFachada(inspeccionId, "error", "La fotografía supera 10 MB.");
 
   const [conteo] = await prisma.$queryRaw<Array<{ total: number; portada: number }>>`
     SELECT COUNT(*)::int AS "total", COUNT(*) FILTER (WHERE fa."candidataPortada"=true)::int AS "portada"
@@ -85,8 +93,8 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
     JOIN "AreaInspeccion" a ON a."id"=fa."areaId"
     WHERE a."inspeccionId"=${inspeccionId} AND a."codigo"='FACHADA_PRINCIPAL'
   `;
-  if (Number(conteo?.portada ?? 0) === 1) volver(inspeccionId, "error", "La fotografía definitiva de fachada ya fue seleccionada.");
-  if (Number(conteo?.total ?? 0) >= 4) volver(inspeccionId, "error", "Ya están registradas las 4 fotografías obligatorias de fachada. Selecciona la mejor.");
+  if (Number(conteo?.portada ?? 0) === 1) volverFachada(inspeccionId, "error", "La fotografía definitiva de fachada ya fue seleccionada.");
+  if (Number(conteo?.total ?? 0) >= 4) volverFachada(inspeccionId, "error", "Ya están registradas las 4 fotografías obligatorias de fachada. Selecciona la mejor.");
 
   const [area] = await prisma.$queryRaw<Array<{ id: string }>>`
     INSERT INTO "AreaInspeccion" ("inspeccionId","codigo","nombre","tipo","orden","origen","obligatoria")
@@ -94,7 +102,7 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
     ON CONFLICT ("inspeccionId","codigo") DO UPDATE SET "nombre"=EXCLUDED."nombre"
     RETURNING "id"::text
   `;
-  if (!area?.id) volver(inspeccionId, "error", "No fue posible preparar la evidencia de fachada.");
+  if (!area?.id) volverFachada(inspeccionId, "error", "No fue posible preparar la evidencia de fachada.");
 
   const extension = archivo.name.split(".").pop()?.toLowerCase() || archivo.type.split("/").pop() || "jpg";
   const ruta = `${inspeccionId}/areas/${area.id}/${randomUUID()}.${extension}`;
@@ -102,7 +110,7 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
     await subirArchivoStorage({ usuarioId: usuario.id, inspeccionId, ruta, archivo });
   } catch (error) {
     console.error("Error de Storage al cargar fachada:", error instanceof Error ? error.message : error);
-    volver(inspeccionId, "error", "No se pudo guardar la fotografía de fachada. Intenta nuevamente.");
+    volverFachada(inspeccionId, "error", "No se pudo guardar la fotografía de fachada. Intenta nuevamente.");
   }
 
   try {
@@ -113,7 +121,7 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
           hallazgoId: null,
           url: ruta,
           subidaPorId: session.user.id,
-          descripcion: `Fachada principal · revisión final previa al inicio`,
+          descripcion: `Fachada principal · evidencia de portada`,
         },
       });
       const [orden] = await tx.$queryRaw<Array<{ siguiente: number }>>`
@@ -134,17 +142,17 @@ export async function subirFotoFachadaPrevia(formData: FormData) {
     entidad: "Fotografia",
     inspeccionId,
     usuarioId: usuario.id,
-    descripcion: `${usuario.rol} agregó fotografía obligatoria de fachada durante la revisión final con el cliente de ${inspeccion.folio}.`,
+    descripcion: `${usuario.rol} agregó fotografía de fachada al expediente de ${inspeccion.folio}.`,
   });
   revalidatePath(`/panel/inspecciones/${inspeccionId}/revision-inicial`);
-  volver(inspeccionId, "ok", "Fotografía de fachada registrada.");
+  volverFachada(inspeccionId, "ok", "Fotografía de fachada registrada.");
 }
 
 export async function seleccionarMejorFachada(formData: FormData) {
   const inspeccionId = texto(formData, "inspeccionId");
   const fotografiaId = texto(formData, "fotografiaId");
   if (!inspeccionId || !fotografiaId) redirect("/panel/inspecciones");
-  const { usuario, inspeccion } = await contextoResponsable(inspeccionId);
+  const { usuario, inspeccion } = await contextoResponsable(inspeccionId, true);
 
   const fotos = await prisma.$queryRaw<Array<{ fotografiaId: string; ruta: string }>>`
     SELECT fa."fotografiaId",f."url" AS "ruta"
@@ -154,8 +162,8 @@ export async function seleccionarMejorFachada(formData: FormData) {
     WHERE a."inspeccionId"=${inspeccionId} AND a."codigo"='FACHADA_PRINCIPAL'
     ORDER BY fa."orden",fa."creadoEn"
   `;
-  if (fotos.length !== 4) volver(inspeccionId, "error", "Debes tener exactamente 4 fotografías antes de elegir la mejor.");
-  if (!fotos.some((f) => f.fotografiaId === fotografiaId)) volver(inspeccionId, "error", "La fotografía seleccionada no pertenece a esta inspección.");
+  if (fotos.length !== 4) volverFachada(inspeccionId, "error", "Debes tener exactamente 4 fotografías antes de elegir la mejor.");
+  if (!fotos.some((f) => f.fotografiaId === fotografiaId)) volverFachada(inspeccionId, "error", "La fotografía seleccionada no pertenece a esta inspección.");
 
   const descartadas = fotos.filter((f) => f.fotografiaId !== fotografiaId);
   try {
@@ -164,7 +172,7 @@ export async function seleccionarMejorFachada(formData: FormData) {
     }
   } catch (error) {
     console.error("Error de Storage al depurar fachadas:", error instanceof Error ? error.message : error);
-    volver(inspeccionId, "error", "No se pudieron eliminar las tres fotografías descartadas. Intenta nuevamente.");
+    volverFachada(inspeccionId, "error", "No se pudieron eliminar las tres fotografías descartadas. Intenta nuevamente.");
   }
 
   await prisma.$transaction(async (tx) => {
@@ -185,7 +193,7 @@ export async function seleccionarMejorFachada(formData: FormData) {
   });
   revalidatePath(`/panel/inspecciones/${inspeccionId}/revision-inicial`);
   revalidatePath(`/panel/inspecciones/${inspeccionId}/areas`);
-  volver(inspeccionId, "ok", "Fotografía definitiva seleccionada. Las otras tres fueron eliminadas.");
+  volverFachada(inspeccionId, "ok", "Fotografía definitiva seleccionada. Las otras tres fueron eliminadas.");
 }
 
 export async function solicitarCorreccionPrevia(formData: FormData) {
@@ -279,21 +287,11 @@ export async function iniciarInspeccionConfirmada(formData: FormData) {
   if (!inspeccionId) redirect("/panel/inspecciones");
   const { usuario, inspeccion } = await contextoResponsable(inspeccionId);
 
-  const [fachada, pendientes] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: number; portada: number }>>`
-      SELECT COUNT(*)::int AS "total", COUNT(*) FILTER (WHERE fa."candidataPortada"=true)::int AS "portada"
-      FROM "FotografiaArea" fa
-      JOIN "AreaInspeccion" a ON a."id"=fa."areaId"
-      WHERE a."inspeccionId"=${inspeccionId} AND a."codigo"='FACHADA_PRINCIPAL'
-    `,
-    prisma.$queryRaw<Array<{ total: number }>>`
-      SELECT COUNT(*)::int AS "total" FROM "SolicitudCorreccionInspeccion"
-      WHERE "inspeccionId"=${inspeccionId} AND "estado"='PENDIENTE'
-    `,
-  ]);
-  if (Number(fachada[0]?.total ?? 0) !== 1 || Number(fachada[0]?.portada ?? 0) !== 1) {
-    volver(inspeccionId, "error", "Antes de iniciar debes definir una sola fotografía definitiva de fachada: elegir la mejor entre 4 tomadas en sitio o usar 1 fotografía existente.");
-  }
+  // La evidencia de portada se puede completar durante el recorrido.
+  const pendientes = await prisma.$queryRaw<Array<{ total: number }>>`
+    SELECT COUNT(*)::int AS "total" FROM "SolicitudCorreccionInspeccion"
+    WHERE "inspeccionId"=${inspeccionId} AND "estado"='PENDIENTE'
+  `;
   if (Number(pendientes[0]?.total ?? 0) > 0) volver(inspeccionId, "error", "Hay solicitudes de corrección pendientes. No se puede iniciar la inspección todavía.");
 
   if (inspeccion.numeroInspeccion === 1 && !(await obtenerPlanConfirmado(inspeccionId))) {
