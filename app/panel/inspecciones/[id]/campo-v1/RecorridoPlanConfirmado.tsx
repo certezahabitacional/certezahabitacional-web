@@ -1,4 +1,4 @@
-import RecorridoConceptos, { RetomarRecorrido } from "@/components/inspecciones/RecorridoConceptos";
+import RecorridoConceptos, { RetomarRecorrido, type GrupoConceptos } from "@/components/inspecciones/RecorridoConceptos";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { obtenerRecorridoConfirmado } from "@/lib/recorrido-plan-confirmado";
@@ -34,6 +34,7 @@ export default async function RecorridoPlanConfirmado({usuarioId,inspeccionId:id
   const inspeccionConcluida=Boolean(control?.inspeccionTecnicaConcluidaEn);
   const previos=subs.slice(0,subs.indexOf(seleccion)).reduce((n,s)=>n+s.items.length,0);
   const base=`/panel/inspecciones/${id}/campo-v1`;
+  const grupos: GrupoConceptos[] = partidas.flatMap(p => p.subpartidas.map(sub => ({ etiqueta: `${p.orden}. ${p.nombre} · ${sub.nombre}`, ruta: `${base}?area=${encodeURIComponent(sub.area.id)}`, conceptos: sub.items.map(({id, concepto, estadoV3}) => ({id, concepto, estadoV3})) })));
   const disabled=seleccion.area.resultado==="NO_APLICA";
   return <main className="min-h-screen bg-slate-950 px-4 py-8 text-white sm:px-6"><div className="mx-auto max-w-7xl">
     <Link href={`/panel/inspecciones/${id}`} className="text-sm font-black text-cyan-300">← Expediente {folio}</Link>
@@ -67,7 +68,7 @@ export default async function RecorridoPlanConfirmado({usuarioId,inspeccionId:id
           {disabled&&<p className="mt-3 font-bold text-amber-200">Subpartida deshabilitada. Los antecedentes se conservan.</p>}
           {disabled&&puedeCapturar&&<form action={reactivarPartidaAreaV1} className="mt-4"><input type="hidden" name="inspeccionId" value={id}/><input type="hidden" name="areaId" value={seleccion.area.id}/><button className="rounded-xl bg-cyan-300 px-4 py-3 font-black text-slate-950">REACTIVAR SUBPARTIDA</button></form>}
         </div>
-        <div className="mt-5"><RecorridoConceptos key={seleccion.area.id} usuarioId={usuarioId} inspeccionId={id} partida={`${partida.nombre} · ${seleccion.nombre}`} ruta={`${base}?area=${seleccion.area.id}`} conceptos={puntos.map(({id, concepto, estadoV3})=>({id, concepto, estadoV3}))}>{puntos.map((p,i)=><ConceptoAreaCard key={p.id} inspeccionId={id} areaId={seleccion.area.id} punto={p} numeroConcepto={previos+i+1} puedeCapturar={puedeCapturar&&!disabled} areaActiva={true}/>)}</RecorridoConceptos></div>
+        <div className="mt-5"><RecorridoConceptos key={seleccion.area.id} usuarioId={usuarioId} inspeccionId={id} partida={`${partida.nombre} · ${seleccion.nombre}`} ruta={`${base}?area=${seleccion.area.id}`} grupos={grupos} conceptos={puntos.map(({id, concepto, estadoV3})=>({id, concepto, estadoV3}))}>{puntos.map((p,i)=><ConceptoAreaCard key={p.id} inspeccionId={id} areaId={seleccion.area.id} punto={p} numeroConcepto={previos+i+1} puedeCapturar={puedeCapturar&&!disabled} areaActiva={true}/>)}</RecorridoConceptos></div>
         {puedeCapturar&&!disabled&&<div className="mt-5 space-y-4">
           <form action={agregarPuntoInspectorV1} className="grid gap-3 rounded-2xl border border-violet-300/20 p-4"><input type="hidden" name="inspeccionId" value={id}/><input type="hidden" name="areaId" value={seleccion.area.id}/><h3 className="font-black text-violet-200">Agregar concepto a esta subpartida</h3><input name="concepto" required placeholder="Concepto adicional" className="rounded-xl bg-slate-900 px-4 py-3"/><input name="especificacion" placeholder="Criterio a revisar" className="rounded-xl bg-slate-900 px-4 py-3"/><button className="rounded-xl border border-violet-300/40 px-4 py-3 font-bold">AGREGAR CONCEPTO</button></form>
           {!seleccion.cerrada&&<>
