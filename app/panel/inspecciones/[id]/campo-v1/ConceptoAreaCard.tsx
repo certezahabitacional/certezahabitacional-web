@@ -106,7 +106,7 @@ export default async function ConceptoAreaCard({
   const evidenciaCompleta = noAplica || (fotos.length >= 1 && fotos.length <= 4);
   const editable = puedeCapturar && areaActiva && !cerrado;
   const puedeReabrir = puedeCapturar && cerrado && !noAplica;
-  const puedeCerrar = evidenciaCompleta && Boolean(obs.descripcionIa || obs.descripcionFinal);
+  const puedeCerrar = evidenciaCompleta;
 
   return (
     <article
@@ -214,7 +214,7 @@ export default async function ConceptoAreaCard({
                 />
               </div>
               <p className="mt-3 text-[11px] leading-5 text-slate-500">
-                Puedes conservar de 1 a 4 fotografías, tomadas con cámara o seleccionadas de galería. Si modificas la evidencia después de generar IA, deberás generar nuevamente la interpretación.
+                Puedes conservar de 1 a 4 fotografías, tomadas con cámara o seleccionadas de galería. Si modificas la evidencia, revisa la descripción o vuelve a generar la interpretación si deseas utilizar IA.
               </p>
             </div>
           )}
@@ -263,13 +263,14 @@ export default async function ConceptoAreaCard({
               )}
 
               <p className="mb-4 text-xs leading-5 text-slate-400">
-                Registra tus observaciones y guárdalas como borrador aun sin fotografías. Podrás regresar y completarlas. El concepto seguirá pendiente hasta que confirmes su cierre.
+                Redacta directamente la descripción o utiliza la interpretación de IA, con o sin ajustes. La IA para la descripción es opcional. Puedes guardar tus observaciones como borrador aun sin fotografías. Podrás regresar y completarlas. El concepto seguirá pendiente hasta que confirmes su cierre.
               </p>
 
               <label className="text-xs font-black uppercase text-slate-400">Descripción final editable por el Inspector</label>
               <textarea
                 name="descripcionFinal"
                 required
+                minLength={10}
                 defaultValue={obs.borrador?.descripcion ?? descripcion}
                 placeholder="Describe condición observada, funcionamiento, nivelación, acabado, sellado o criterio aplicable."
                 className="mt-2 min-h-28 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm"
@@ -301,7 +302,7 @@ export default async function ConceptoAreaCard({
               <button formAction={guardarBorradorConceptoAreaV1} formNoValidate className="mt-3 w-full rounded-xl border border-cyan-300/50 px-3 py-3 text-sm font-black text-cyan-200">
                 GUARDAR BORRADOR / TERMINAR DESPUÉS
               </button>
-              {!puedeCerrar && <p className="mt-2 text-xs text-amber-200">Para cerrar el concepto completa la evidencia y la interpretación. No necesitas cerrarlo para seguir avanzando.</p>}
+              {!puedeCerrar && <p className="mt-2 text-xs text-amber-200">Para cerrar el concepto completa la evidencia fotográfica y registra una descripción técnica de al menos 10 caracteres. No necesitas cerrarlo para seguir avanzando.</p>}
               <button disabled={!puedeCerrar} className="mt-3 w-full rounded-xl bg-violet-300 px-3 py-2 text-sm font-black text-slate-950 disabled:opacity-30">
                 CERRAR CONCEPTO
               </button>
