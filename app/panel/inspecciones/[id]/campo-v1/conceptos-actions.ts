@@ -49,7 +49,7 @@ function observacionObjeto(valor: string | null): ObservacionConcepto {
   }
 }
 
-// Cambiar las fotos obliga a regenerar la interpretación IA, pero no debe
+// Cambiar las fotos invalida la interpretación IA anterior, pero no debe
 // destruir el borrador expresamente guardado por el Inspector.
 function conservarBorrador(valor: string | null): string | null {
   const borrador = observacionObjeto(valor).borrador;
@@ -466,6 +466,7 @@ export async function generarDescripcionIaConceptoAreaV1(formData: FormData) {
     ...anterior,
     descripcionIa,
     descripcionFinal: descripcionIa,
+    borrador: anterior.borrador ? { ...anterior.borrador, descripcion: descripcionIa } : undefined,
     clasificacionSugerida: ["C","O","NC","CR"].includes(sugerida) ? sugerida : "O",
     justificacionIa,
     actualizadoEn: new Date().toISOString(),
@@ -542,7 +543,7 @@ export async function guardarResultadoConceptoAreaV1(formData: FormData) {
   if (item.estadoV3 !== "PENDIENTE") volver(inspeccionId, areaId, "error", "El concepto ya está cerrado.", itemId);
   if (!["C","O","NC","CR"].includes(clasificacionTexto)) volver(inspeccionId, areaId, "error", "Selecciona una clasificación válida.", itemId);
   if (clasificacionTexto !== "C" && !["P1","P2","P3","P4","P5"].includes(prioridadTexto)) volver(inspeccionId, areaId, "error", "Selecciona una prioridad válida para el hallazgo.", itemId);
-  if (descripcionFinal.length < 10) volver(inspeccionId, areaId, "error", "Registra una interpretación técnica de al menos 10 caracteres.", itemId);
+  if (descripcionFinal.length < 10) volver(inspeccionId, areaId, "error", "Registra una descripción técnica de al menos 10 caracteres.", itemId);
 
   if (Number(item.fotos) < MIN_FOTOS_CONCEPTO || Number(item.fotos) > MAX_FOTOS_CONCEPTO) {
     volver(inspeccionId, areaId, "error", `${item.concepto} requiere entre 1 y 4 fotografías antes de cerrarse.`, itemId);
@@ -554,7 +555,6 @@ export async function guardarResultadoConceptoAreaV1(formData: FormData) {
   if (item.origenV3 === "PLAN_PREVIO" && item.requiereMedicion && (!valorMedido || !unidadMedida || !Number.isFinite(Number(valorMedido.replace(",", "."))))) {
     volver(inspeccionId, areaId, "error", "Registra la lectura medida y su unidad, o documenta No aplica. No se debe presentar una prueba no realizada como ejecutada.", itemId);
   }
-  const anterior = observacionObjeto(item.observacion);
   const rutasEvidencia = await prisma.$queryRaw<Array<{ url:string }>>`
     SELECT f."url"
     FROM "FotografiaArea" fa
@@ -582,9 +582,6 @@ export async function guardarResultadoConceptoAreaV1(formData: FormData) {
     } catch (error) {
       volver(inspeccionId, areaId, "error", error instanceof Error ? error.message : "No fue posible calcular la evaluación con IA.", itemId);
     }
-  }
-  if (!anterior.descripcionIa && !anterior.descripcionFinal) {
-    volver(inspeccionId, areaId, "error", "Primero genera la interpretación de IA para este grupo de evidencias.", itemId);
   }
   // Al cierre se conserva una sola descripción: la versión final confirmada por el Inspector.
   const observacion: ObservacionConcepto = {
